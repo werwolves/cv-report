@@ -1,3 +1,6 @@
 *.pth
 *.jpg
 *.txt
+*.gz
+log/
+*.pyc
