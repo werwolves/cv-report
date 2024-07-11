@@ -1,5 +1,20 @@
 import os, sys
 import pathlib
+
+# export MASTER_ADDR=localhost
+# export MASTER_PORT=12345
+# os.environ["MASTER_ADDR"] = "localhost"
+# os.environ["MASTER_PORT"] = "12345"
+
+""" 
+DDP的特点:
+1. 数据并行性
+    DDP自动处理数据的并行处理，即每个GPU处理数据的一个子集。这通过分割输入数据批次并在每个GPU上独立处理这些子批次来实现。
+2. 梯度同步
+    在每个训练步骤结束时，DDP负责跨所有GPU同步梯度。这是通过所有GPU上的反向传播完成后，收集所有梯度，并应用适当的平均或求和操作来完成的。这确保了模型参数的更新是基于整个数据集的，而不是仅仅基于单个GPU上的数据子集。
+3. 
+
+"""
 # __dir__ = pathlib.Path(os.path.abspath(__file__))
 # sys.path.append(str(__dir__))
 # sys.path.append(str(__dir__.parent)+'models')
@@ -65,16 +80,16 @@ def cleanup():
 
 def train(rank, world_size, num_epochs=10,find_unused_parameters=True):
     """
-    训练函数，每个进程都会调用这个函数。
+    训练函数，每个进程都会调用这个函数。 ===================》 如果有4个GPU(按照默认为4个进程)
     
-    :param rank: 当前进程的rank。
-    :param world_size: 进程总数。
+    :param rank: 当前进程的rank。      ====================》 <0号进程调用时,rank=0> * <1号进程调用时,rank=1> * <2号进程调用时,rank=2> * <3号进程调用时,rank=3>
+    :param world_size: 进程总数。      ====================》 相当于 进程号 与 GPU号是一一对应关系!!!!
     """
     setup(rank, world_size)
     
     # 将模型移动到对应的GPU上。
     # to(rank)将模型的参数放到了rank指定的GPU上。
-    model = Net().to(rank)
+    model = Net().to(rank)  # ===========================》 相当于模型分配到了 第rank号 GPU上 也就是 第rank号 进程上
     
     # 使用DistributedDataParallel封装模型。
     # device_ids参数指定了模型应该使用的GPU id列表。
@@ -102,20 +117,28 @@ def train(rank, world_size, num_epochs=10,find_unused_parameters=True):
     # train_dir=r'corpus/minist_data/MNIST/train'
     train_dir=r'/usr/projects/explore/cv-report/corpus/minist_data/MNIST/train'
     dataset = My_mnist_dataset(data_dir=train_dir, datatype='train')  # 你的数据集
-    sampler = torch.utils.data.distributed.DistributedSampler(dataset, num_replicas=world_size, rank=rank)
-    dataloader = torch.utils.data.DataLoader(dataset, batch_size=64, sampler=sampler)
+    # --------将整个数据集均匀地划分为 num_replicas 份， 每个进程只处理其中的一份，这样每个进程（也就是GPU）只计算其中的一个独立的数据子集，进程间处理的数据不会有重复的!!!
+    sampler = torch.utils.data.distributed.DistributedSampler(dataset, num_replicas=world_size, rank=rank) # 将数据集均匀的分为world_size份，该进程获取的份数序号是 rank
+    # sampler 为索引列表
+    print("-="*6)
+    print(f'rank:{rank}')
+    this_rank_sampler_index_l = [i for i in sampler]
+    print(f"sampler:{this_rank_sampler_index_l[:5]}, len:{len(this_rank_sampler_index_l)}")
+    # sampler 与  shuffle 是互斥的
+    dataloader = torch.utils.data.DataLoader(dataset, batch_size=64, sampler=sampler)# , shuffle=True) # 将从索引列表中获取指定大小，是否打乱等格式的数据
     
     # 训练循环
     for epoch in range(num_epochs):
         model.train()
+        sampler.set_epoch(epoch)  # 会触发数据打乱（特别是shuffle=True），即使shuffle=False 也建议使用该行代码  即使数据不被打乱，set_epoch 也可以确保 DistributedSampler 正确地跟踪当前的 epoch 编号。
         for inputs, labels in dataloader:
             # 前向传播
-            
+            # print(f'rank:{rank}')  # 当运行在 4块GPU的机器上， rank的值可能是 [0,1,2,3]
             inputs = inputs.to(rank)
             labels = labels.to(rank)
             outputs = model(inputs)
             loss = criterion(outputs, labels)
-            print(f'loss:{loss}')
+            # print(f'loss:{loss}')
             # 清除之前的梯度
             optimizer.zero_grad()
             
@@ -143,8 +166,8 @@ if __name__ == "__main__":
 
     """
     使用方法： 
+    多GPU训练说明/ 目录中
     export MASTER_ADDR=localhost
     export MASTER_PORT=12345
     python -m torch.distributed.launch 多GPU同时训练的样板操作-DDP.py
-    
     """
