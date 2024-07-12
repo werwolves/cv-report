@@ -147,7 +147,9 @@ def train(rank, world_size, num_epochs=10,find_unused_parameters=True):
             
             # 更新模型参数
             optimizer.step()
-    
+        # 每一轮训练结束后，所有进程在这里同步
+        # 同步的是进程的状态，而不是直接同步数据或模型参数!!!
+        dist.barrier() 
     # 训练完成后，你可能想要保存模型。
     # 只在一个进程中保存模型，通常是rank 0的进程。
     if rank == 0:
