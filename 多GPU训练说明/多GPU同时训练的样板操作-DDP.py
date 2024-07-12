@@ -172,4 +172,7 @@ if __name__ == "__main__":
     export MASTER_ADDR=localhost
     export MASTER_PORT=12345
     python -m torch.distributed.launch 多GPU同时训练的样板操作-DDP.py
+    or
+    torchrun: 这是一个命令行工具，用于启动分布式训练。它是PyTorch 1.9及以上版本中引入的，用于替代旧版本的torch.distributed.launch。
+    torchrun 多GPU同时训练的样板操作-DDP.py
     """
